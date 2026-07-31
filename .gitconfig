@@ -1,0 +1,24 @@
+[init]
+	defaultBranch = main
+[user]
+    name = Jeremy Dolan
+	email = 129558107+jeremy-dolan@users.noreply.github.com
+[diff]
+    # generally more readable than default ('myers')
+    # https://adamj.eu/tech/2024/01/18/git-improve-diff-histogram/
+    algorithm = histogram
+    # color "moved" lines (deleted AND added) differently
+    colorMoved = plain
+    # use i/ (index), w/ (working directory) or c/ commit instead of a/ and b/
+    mnemonicPrefix = true
+[commit]
+    verbose = true   # also show the diff in the commit message editor
+    #gpgsign = true
+[merge]
+    # Add ||| section showing merge base to merge conflict markers
+    conflictStyle = zdiff3
+[pull]
+	ff = only
+[grep]
+    # Perl-style regexp for `git grep` (default is basic RE)
+    #patternType = perl
