@@ -20,9 +20,9 @@ alias help=run-help
 #     Note: lowercase path/fpath are zsh's array view of the same value
 #     we prepend to the lists, so that local versions win over system
 typeset -U PATH path FPATH fpath
-[[ -d ~/Applications/bin ]] && path=(~/Applications/bin $path)
-[[ -d ~/.local/bin ]]       && path=(~/.local/bin $path)
+[[ -d ~/.local/bin ]]       &&  path=(~/.local/bin $path)
 [[ -d ~/.zsh/completions ]] && fpath=(~/.zsh/completions $fpath)
+# (brew, terminal-tools, and git-tools will further prepend)
 
 # (4) Not meta, just misc
 bindkey -e          # emacs mode explicitly (EDITOR=vim below, which makes subshells use vi keymap)
@@ -41,6 +41,135 @@ if [[ $uname_s == "Darwin" ]]; then
         print -u2 "zshrc: Notice: Homebrew not found"
     fi
 fi
+
+###################################################################################################
+# terminal-tools and git-tools
+#
+# Load my terminal-tools and git-tools if they are installed (or warn that they aren't)
+# Helper install functions clone missing repos and load them into the current shell
+# check-tools reports whether each is installed and current with upstream
+
+load-toolset() {
+    local name=$1
+    local tools_path=~/.local/share/$name
+
+    if [[ -d $tools_path/bin ]]; then
+        path=($tools_path/bin $path)
+    else
+        print -u2 "zshrc: Notice: $name not found (consider \`install-$name\`)"
+        return 1
+    fi
+
+    if [[ -d $tools_path/completions/zsh ]]; then
+        fpath=($tools_path/completions/zsh $fpath)
+    fi
+}
+
+install-toolset() {
+    if (( $# != 2 )) || [[ -z $1 || -z $2 ]]; then
+        print -u2 "usage: install-toolset <name> <repo-url>"
+        return 2
+    fi
+
+    local name=$1 repo=$2
+    local tools_path=~/.local/share/$name
+
+    if [[ -e $tools_path || -L $tools_path ]]; then
+        print -u2 "$tools_path already exists"
+        return 1
+    fi
+
+    autoload -Uz compinit
+    mkdir -p "${tools_path:h}" &&
+        git clone "$repo" "$tools_path" &&
+        git -C "$tools_path" remote set-url --push origin CLONE_ONLY &&
+        load-toolset "$name" &&
+        compinit &&
+        print -r -- "Successfully installed to \"$tools_path\""
+}
+
+install-terminal-tools() {
+    install-toolset terminal-tools \
+        https://github.com/jeremy-dolan/terminal-tools.git
+}
+
+install-git-tools() {
+    install-toolset git-tools \
+        https://github.com/jeremy-dolan/git-tools.git
+}
+
+# Report one line on whether a toolset is installed and in sync with upstream.
+# Read-only: never fetches; asks the remote via ls-remote and, for the
+# commit count, GitHub's compare API. Returns 1 if it isn't current.
+check-toolset() {
+    local name=$1
+    local dir=~/.local/share/$name
+    local upstream remote_ref out local_sha remote_sha detail
+    local state hint url slug json behind ahead rc=0
+    local -a match mbegin mend
+
+    if [[ ! -e $dir ]]; then
+        printf '%-15s %s\n' $name "not installed — run install-$name"
+        return 1
+    fi
+    if ! local_sha=$(git -C $dir rev-parse -q --verify HEAD 2>/dev/null); then
+        printf '%-15s %s\n' $name "${(D)dir} exists but isn't a git repo"
+        return 1
+    fi
+
+    # local-only facts
+    detail="version from $(git -C $dir log -1 --format=%cr)"
+    # --no-optional-locks: don't let status refresh (write) the index
+    [[ -n $(git -C $dir --no-optional-locks status --porcelain 2>/dev/null) ]] &&
+        detail+=", local changes"
+
+    # upstream tip: tracking branch if there is one, else remote HEAD
+    upstream=$(git -C $dir rev-parse --abbrev-ref --symbolic-full-name '@{upstream}' 2>/dev/null) ||
+        upstream=
+    remote_ref=${upstream:+refs/heads/${upstream#*/}}
+    out=$(GIT_TERMINAL_PROMPT=0 git -C $dir \
+            -c http.lowSpeedLimit=1 -c http.lowSpeedTime=10 \
+            ls-remote origin ${remote_ref:-HEAD} 2>/dev/null)
+    remote_sha=${out%%[[:space:]]*}
+
+    if [[ -z $remote_sha ]]; then
+        state="couldn't reach upstream"; rc=1
+    elif [[ $remote_sha == $local_sha ]]; then
+        state="up to date"
+    elif git -C $dir merge-base --is-ancestor $remote_sha HEAD 2>/dev/null; then
+        ahead=$(git -C $dir rev-list --count $remote_sha..HEAD)
+        state="$ahead commit${${ahead:#1}:+s} ahead of upstream"; rc=1
+    else
+        url=$(git -C $dir remote get-url origin)
+        if [[ $url == (https://github.com/|git@github.com:)* ]]; then
+            slug=${${${url#*github.com[:/]}%/}%.git}
+            json=$(curl -fsS --max-time 5 \
+                "https://api.github.com/repos/$slug/compare/$remote_sha...$local_sha" 2>/dev/null)
+            [[ $json =~ '"behind_by": *([0-9]+)' ]] && behind=$match[1]
+            [[ $json =~ '"ahead_by": *([0-9]+)' ]] && ahead=$match[1]
+        fi
+        if (( behind && ahead )); then
+            state="diverged from upstream ($behind behind, $ahead ahead)"
+        elif (( behind )); then
+            state="$behind commit${${behind:#1}:+s} behind"
+        else
+            state="behind (count unknown)"
+        fi
+        hint=$'\n    To update: '"git -C ${(D)dir} pull"; rc=1
+    fi
+    printf '%-15s %s (%s)%s\n' $name $state $detail $hint
+    return rc
+}
+
+check-tools() {
+    local rc=0
+    check-toolset terminal-tools || rc=1
+    check-toolset git-tools      || rc=1
+    return rc
+}
+
+load-toolset terminal-tools
+load-toolset git-tools
 
 
 ###################################################################################################
@@ -107,9 +236,6 @@ KEYTIMEOUT=10  # the defailt wait of 40 (=400ms) after ESC is sluggish
 
 # (3) remove / from WORDCHARS so ^W deletes logical chunks of paths, not the entire path
 WORDCHARS=${WORDCHARS//\/}
-
-# (4) misc
-compdef ssh-diff=scp  # treat my ssh-diff script like scp... close enough
 
 # zstyle <pattern> <style> <value>,
 #    where a <pattern> is a colon-delimited namespace:
@@ -463,12 +589,12 @@ ascii() {
 # SWE
 alias py='python3'
 alias activate='source .venv/bin/activate'
-alias O='~/code/terminal-tools.dev/git-overview' # FIXME
 alias gl='git log --oneline --graph'
 alias gla='gl --all'
 alias gs='git status'
 alias gd='git diff'
 alias gb='git branch'
+alias O='git overview'  # calls my git-overview which must be in $path
 
 # git worktree hopping
 wt() {
