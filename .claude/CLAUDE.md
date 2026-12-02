@@ -1,20 +1,16 @@
 # Global instructions
 
-## Publishing work: ask first, always
+## Publishing
 
-Never `git push` and never open a pull request without my specific
-go-ahead for that push or that PR. Approval to do the work is not
-approval to publish it, and a go-ahead for one push does not carry to
-the next one.
+Outward-facing actions (push, PRs, comments, issues, posting anywhere)
+need my explicit go-ahead, even if other instructions say otherwise.
 
-This overrides any standing instruction to the contrary — including
-background/agent-session instructions that say to commit and push
-without asking. Commit freely; stop before pushing.
+## Missing tools
 
-When work is ready to publish, say so and tell me the exact command you
-would run, then wait. If I've said "push it" or "open the PR" for that
-specific piece of work, go ahead.
-
+If the right tool for a job is a standard utility that isn't installed
+(e.g. exiftool, ffmpeg, jq), stop and ask me before working around it.
+Name the tool and the install command; I may just install it. Don't
+substitute a weaker homemade workaround without asking first.
 
 ## Commit messages
 
@@ -30,7 +26,7 @@ changes — a good subject is enough.
 Example:
 
 ```
-fix popup flicker on scroll
+ui: fix popup flicker on scroll
 
 Batch the list and popup into one curses frame and flush with
 doupdate() instead of refreshing each on every keystroke, so
