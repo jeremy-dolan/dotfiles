@@ -28,7 +28,7 @@ typeset -U PATH path FPATH fpath
 bindkey -e          # emacs mode explicitly (EDITOR=vim below, which makes subshells use vi keymap)
 unsetopt bg_nice    # we are multicore; don't drop background jobs to a lower scheduling priority
 unsetopt beep       # shhhh
-uname_s=`uname -s`  # for conditioning on Linux vs. Darwin. TODO: parse $OSTYPE?
+uname_s=`uname -s`  # for conditioning on Linux vs. Darwin. TODO: parse $OSTYPE to save a fork?
 
 
 ###################################################################################################
@@ -237,6 +237,11 @@ KEYTIMEOUT=10  # the defailt wait of 40 (=400ms) after ESC is sluggish
 # (3) remove / from WORDCHARS so ^W deletes logical chunks of paths, not the entire path
 WORDCHARS=${WORDCHARS//\/}
 
+# (4) ^X^E edits current command line in $EDITOR (matches bash and Claude Code)
+autoload -Uz edit-command-line    # load function
+zle -N edit-command-line          # register function as a ZLE widget
+bindkey '^X^E' edit-command-line  # bind widget to a key
+
 # zstyle <pattern> <style> <value>,
 #    where a <pattern> is a colon-delimited namespace:
 #       :completion:<function>:<completer>:<command>:<argument>:<tag>
@@ -263,7 +268,7 @@ zstyle ':completion:*:*:unzip:*:*' file-patterns \
 #if [[ $uname_s == "Darwin" ]] ; then
     #curl -fsSL \
     # https://raw.githubusercontent.com/zsh-users/zsh/zsh-5.9.1/Completion/Unix/Type/_diff_options \
-    # > ~/.zsh/completions/_diff_options
+    # > ~/.local/share/zsh/site-functions/_diff_options
 #fi
 
 
@@ -353,6 +358,17 @@ ruler() {
 #italic()     { sgr 3 "$@"; }
 #underline()  { sgr 4 "$@"; }
 #red()        { sgr 31 "$@"; }
+
+# Synchronize terminal output to prevent partially rendered frames (DEC mode 2026).
+freeze()   { printf '\e[?2026h'; }
+unfreeze() { printf '\e[?2026l'; }
+freezerun() {
+    freeze
+    "$@"
+    local rc=$?
+    unfreeze
+    return $rc
+}
 
 
 ###################################################################################################
@@ -481,7 +497,7 @@ if [[ -z $PS1_COLOR ]]; then  # allow manual setting of PS1_COLOR=0-255 in .zshe
     else
         # hash $USER and $HOST into an integer 18<=i<=230 for a random but stable color
         PS1_COLOR=$(( 18 + ${$(print -rn -- "$USER:$HOST" | cksum)%% *} % 213 ))
-        #echo "zshrc: DEBUG: $USER:$HOST hashed to color $PS1_COLOR; or declare another in .zshenv"
+        echo "zshrc: DEBUG: $USER:$HOST hashed to color $PS1_COLOR; or declare another in .zshenv"
     fi
 fi
 
@@ -604,12 +620,28 @@ ascii() {
 # SWE
 alias py='python3'
 alias activate='source .venv/bin/activate'
-alias gl='git log --oneline --graph'
+#alias gl='git log --graph --oneline'
+# new gl function
+# same format as --oneline, plus a 'signed' indicator (stripped off when no sig -- [N])
+# also, show HEAD and @{upstream} (if it exists), for a more comprehensive view
+gl() {
+  local -a revisions
+  revisions=(HEAD)
+
+  if git rev-parse --verify --quiet '@{upstream}' >/dev/null 2>&1; then
+    revisions+=('@{upstream}')
+  fi
+
+  git log --color --graph --format='%C(auto)%h%d %s%C(dim italic) [%G?]%C(reset)' \
+    "${revisions[@]}" "$@" | sed 's/ \[N\]//'
+}
+# show all branches
 alias gla='gl --all'
 alias gs='git status'
 alias gd='git diff'
 alias gb='git branch'
 alias O='git overview'  # calls my git-overview which must be in $path
+alias cO='claude daemon status ; claude agents --json'
 
 # git worktree hopping
 wt() {
@@ -655,6 +687,11 @@ cdr() {
     else
         cd "$(git rev-parse --show-toplevel)"
     fi
+}
+# color and paginate diff output
+# this doesn't work well, less still resets terminal state each line so colors don't continue
+diffu() {
+    diff --color=always -u "$@" | less -R
 }
 
 
