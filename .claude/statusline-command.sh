@@ -140,13 +140,11 @@ case "$term_width" in
   ''|*[!0-9]*) term_width=80 ;;
 esac
 
-# small defensive safety margin: `tput cols` is querying fd 1, which Claude
-# Code has piped to capture our output rather than connected to the real
-# terminal, so the value it returns (or its fallbacks above) may not exactly
-# match the width actually available for rendering the status line. Trim a
-# couple of columns off the budget so the right-hand group can't get clipped
-# right at the edge.
-margin=3
+# extra margin: `tput cols` is querying fd 1, which Claude Code has piped to
+# capture our output rather than connected to the real terminal, so the value
+# it returns does not exactly match the width actually available for rendering
+# the status line. Trim so the right-hand group isn't clipped.
+margin=4
 term_width=$(( term_width - margin ))
 [ "$term_width" -lt 1 ] && term_width=1
 
