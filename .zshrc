@@ -396,36 +396,49 @@ fi
 export VIRTUAL_ENV_DISABLE_PROMPT=1
 
 precmd_python_venv() {
-    # Python venv support: venv name -> psvar[5]
+    # Python venv support: venv name -> psvar[6]
     if [[ -n $VIRTUAL_ENV ]]; then
         # VIRTUAL_ENV_PROMPT: not set in Python 3.9/10, "(name) " in 3.11/12, "name" in 3.13+
         local normalized=${${VIRTUAL_ENV_PROMPT#\(}%%\)*}
 
         if [[ -z $normalized || $normalized == (.venv|venv|.env|env) ]]; then
             # absent or generic name: use the containing folder's name instead
-            psvar[5]=${VIRTUAL_ENV:h:t}  # head/tail modifiers: ".../project/.venv" -> "project"
+            psvar[6]=${VIRTUAL_ENV:h:t}  # head/tail modifiers: ".../project/.venv" -> "project"
         else
-            psvar[5]=$normalized
+            psvar[6]=$normalized
         fi
     else
-        psvar[5]=""  # clear the Python prompt element
+        psvar[6]=""  # clear the Python prompt element
     fi
 }
 add-zsh-hook precmd precmd_python_venv
 
 ### (2) Git
 autoload -Uz vcs_info
-zstyle ':vcs_info:*' enable git  # disables all other VCS checks 
+zstyle ':vcs_info:*' enable git  # disables all other VCS checks
+zstyle ':vcs_info:*' max-exports 4  # defaults to 2; we use 4 output variables
 
-# checking for all changes is slow in large repos; switch to only staged-changes (remove %u?)
-zstyle ':vcs_info:git:*' check-for-changes true
+zstyle ':vcs_info:git:*' check-for-changes true   # check for all changes; slow in large repos
 #zstyle ':vcs_info:git:*' check-for-staged-changes true
 
-# format for $vcs_info_msg_0_
 zstyle ':vcs_info:git:*' unstagedstr   '!'
 zstyle ':vcs_info:git:*' stagedstr     '+'
-zstyle ':vcs_info:git:*' formats       '%b' '%u' '%c' # vcs_info_msg_0_, _1_, _2_
-zstyle ':vcs_info:git:*' actionformats '%b|%a%u%c'
+zstyle ':vcs_info:git:*' formats       '%b'    '%u' '%c' '%m' # assign to vcs_info_msg_0_, _1_, ...
+zstyle ':vcs_info:git:*' actionformats '%b|%a' '%u' '%c' '%m' # when merge/rebase/cherry in flight
+
+# %m is vcs_info's "misc" field; we use it here to store an indicator iff a stash exists
+zstyle ':vcs_info:git+set-message:*' hooks stash
+# "hooks stash" tells vcs_info to call a function named +vi-stash when setting vcs_info_msg_N_
++vi-stash() {
+    # if we are building vcs_info_msg_3_...
+    (( $1 == 3 )) || return 0
+
+    if git show-ref --verify --quiet refs/stash; then
+        hook_com[misc]=' $'
+    else
+        hook_com[misc]=''
+    fi
+}
 
 precmd_vcs () {
     # run the helper
@@ -434,11 +447,12 @@ precmd_vcs () {
     # PS1 uses prompt expansion to insert psvar values, but the expansion isn't recursive,
     # so psvars can't include %F-style color codes inside. Thus, we need to separate out
     # discrete elements so they can be interleaved with the desired formatting in PS1.
-    # (setopt prompt_subst would make expansion recursive, but when we have to worry about
+    # (setopt prompt_subst would make expansion recursive, but then we have to worry about
     # % appearing in a branch name or other psvar data)
-    psvar[2]=$vcs_info_msg_1_  # "!" or empty
-    psvar[3]=$vcs_info_msg_2_  # "+" or empty
-    psvar[4]=$vcs_info_msg_0_  # "main" or "main|rebase-i"
+    psvar[2]=$vcs_info_msg_1_  # "!" for unstaged changes or empty
+    psvar[3]=$vcs_info_msg_2_  # "+" for staged changes or empty
+    psvar[4]=$vcs_info_msg_0_  # "main" or "main|rebase-i" / TODO: split action out, for coloring
+    psvar[5]=$vcs_info_msg_3_  # "$" for stashes or empty
 }
 add-zsh-hook precmd precmd_vcs
 
@@ -481,12 +495,13 @@ if (( $(echoti colors 2>/dev/null || print 0) >= 256 )); then
   PS1="%K{$PS1_COLOR} %k "    # big chonky block to mark the prompt
   PS1+='%(1V.%f%1v .)'        # if subshell > 0, insert the +'s and a space
   PS1+='%(?..%? )'            # return code if non-zero
-  PS1+='%(5V.%F{2} %5v .)'   # display active Python venv (green)
+  PS1+='%(6V.%F{2} %6v .)'   # display active Python venv (green)
   PS1+="%F{$PS1_COLOR}%n@%m:" # user@host:
   PS1+='%F{6}%22<...<%~%<<'   # truncated path (cyan)
   PS1+='%(4V. %F{12} %4v.)'  # psvar[4]: branch name (light blue)
   PS1+='%(2V.%F{1}%2v.)'      # psvar[2]: ! if git is dirty (red)
   PS1+='%(3V.%F{3}%3v.)'      # psvar[3]: + if staged (yellow)
+  PS1+='%(5V.%F{3}%5v.)'      # psvar[5]: $ if stash exists (yellow)
   PS1+=' %f%# '               # reset color, % for user/# for root
 else
   PS1='%(?..%? )%1v%n@%m:%20<...<%~%<< %2v%# '
