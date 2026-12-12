@@ -632,8 +632,9 @@ gl() {
     revisions+=('@{upstream}')
   fi
 
+  # less -FRX is git's default. F=only if needed; R=raw colors; X=don't clear screen after
   git log --color --graph --format='%C(auto)%h%d %s%C(dim italic) [%G?]%C(reset)' \
-    "${revisions[@]}" "$@" | sed 's/ \[N\]//'
+    "${revisions[@]}" "$@" | sed 's/ \[N\]//' | less -FRX
 }
 # show all branches
 alias gla='gl --all'
@@ -688,6 +689,8 @@ cdr() {
         cd "$(git rev-parse --show-toplevel)"
     fi
 }
+# cd to Commonplace root
+alias cdc='cd "$(commonplace worktree)"'
 # color and paginate diff output
 # this doesn't work well, less still resets terminal state each line so colors don't continue
 diffu() {
